@@ -22,9 +22,9 @@ Discover        Resolve        Scan          Probe         Crawl          Detect
 
 **Step 1 — Passive recon (try this first):**
 ```bash
-subfinder -d spaceballscorp.com -silent
+subfinder -d spaceballscorp.com -all -silent
 ```
-> New domains can lag in CT logs. If you get no output, that's expected — move to Step 2.
+> Requires your Chaos API key (see README → *Configure your Chaos API key*). With it configured, this returns the 5 subdomains. Getting 0 results means your key isn't set up — fix that, then continue to Step 2 to see active brute forcing.
 
 **Step 2 — Active brute force with a wordlist:**
 ```bash
