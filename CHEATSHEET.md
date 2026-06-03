@@ -1,10 +1,7 @@
 # ProjectDiscovery Pipeline Cheatsheet
 ### HTH 2026 — From Recon to Remediation
-
 ---
-
 ## The Pipeline
-
 ```
 Discover        Resolve        Scan          Probe         Crawl          Detect
 ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐
@@ -13,159 +10,165 @@ Discover        Resolve        Scan          Probe         Crawl          Detect
 │subdomains │   │   DNS    │   │  ports   │   │  HTTP    │   │  crawl   │   │  vulns   │
 └──────────┘   └──────────┘   └──────────┘   └──────────┘   └──────────┘   └──────────┘
 ```
-
 ---
-
+## Before You Start
+Subfinder needs your PDCP API key to query the Chaos database. Without it, passive discovery returns zero results for this target.
+**macOS (Homebrew / go install):**
+```bash
+mkdir -p ~/Library/Application\ Support/subfinder
+cat > ~/Library/Application\ Support/subfinder/provider-config.yaml << EOF
+chaos:
+  - YOUR_PDCP_API_KEY
+EOF
+```
+**Linux (go install):**
+```bash
+mkdir -p ~/.config/subfinder
+cat > ~/.config/subfinder/provider-config.yaml << EOF
+chaos:
+  - YOUR_PDCP_API_KEY
+EOF
+```
+**Docker users:** create the Linux config above, then mount it:
+```bash
+docker run -v ~/.config/subfinder:/root/.config/subfinder \
+  projectdiscovery/subfinder -d spaceballscorp.com -all
+```
+**Verify it works:**
+```bash
+subfinder -d spaceballscorp.com -all
+```
+You should see 5 subdomains. If you see 0, check your config path with:
+```bash
+subfinder -h 2>&1 | grep provider-config
+```
+Get your API key at [cloud.projectdiscovery.io](https://cloud.projectdiscovery.io) under Settings → API Keys.
+---
 ## Core Commands
-
 ### Subdomain Discovery
-
-**Step 1 — Passive recon (try this first):**
+**Passive recon (Chaos + 50 other sources):**
 ```bash
-subfinder -d spaceballscorp.com -all -silent
+subfinder -d spaceballscorp.com -all
 ```
-> Requires your Chaos API key (see README → *Configure your Chaos API key*). With it configured, this returns the 5 subdomains. Getting 0 results means your key isn't set up — fix that, then continue to Step 2 to see active brute forcing.
-
-**Step 2 — Active brute force with a wordlist:**
+**Active brute force with a wordlist (use when passive sources are thin):**
 ```bash
-dnsx -d spaceballscorp.com -w subs-wordlist.txt -silent -resp
+dnsx -d spaceballscorp.com -w subs-wordlist.txt -resp
 ```
-`-resp` shows the resolved IP so you can see which names are live vs. NXDOMAIN at a glance.
-
-**Step 3 — Pipe live hosts straight into httpx:**
+> **Note:** This target has wildcard DNS (`*.spaceballscorp.com` → `3.23.46.1`). Active brute force will return thousands of false positives. Use passive discovery via subfinder + Chaos for this target.
+### DNS Resolution
 ```bash
-dnsx -d spaceballscorp.com -w subs-wordlist.txt -silent | httpx -silent -title -status-code -tech-detect
+subfinder -d spaceballscorp.com -silent | dnsx -a -resp
 ```
-
 ### Port Scanning
 ```bash
-# Fast SYN scan (requires sudo)
-sudo naabu -host portal.spaceballscorp.com -silent
-
+# Fast SYN scan (requires sudo on macOS)
+sudo naabu -host portal.spaceballscorp.com
 # Top 100 ports
 sudo naabu -host portal.spaceballscorp.com -top-ports 100
-
 # Specific ports
 naabu -host portal.spaceballscorp.com -p 80,443,8080,8443
 ```
-
 ### HTTP Probing
 ```bash
-# Probe live hosts with metadata (passive discovery)
-subfinder -d spaceballscorp.com -silent | httpx -silent -title -status-code -tech-detect
-
-# Probe live hosts with metadata (active brute force)
-dnsx -d spaceballscorp.com -w subs-wordlist.txt -silent | httpx -silent -title -status-code -tech-detect
-
+# Probe with metadata
+subfinder -d spaceballscorp.com -silent |
+  httpx -title -status-code -tech-detect
 # Just the live URLs
-dnsx -d spaceballscorp.com -w subs-wordlist.txt -silent | httpx -silent
+subfinder -d spaceballscorp.com -silent | httpx -silent
 ```
-
 ### Crawling
 ```bash
 # Crawl a target, depth 3
-echo https://portal.spaceballscorp.com | katana -silent -d 3
-
-# Crawl and extract JS files
-echo https://portal.spaceballscorp.com | katana -silent -jc
+echo https://portal.spaceballscorp.com | katana -d 3
+# Crawl with JS parsing
+echo https://portal.spaceballscorp.com | katana -jc
 ```
-
 ### Vulnerability Scanning
 ```bash
 # Full pipeline: discover → probe → scan
-subfinder -d spaceballscorp.com -silent | httpx -silent | nuclei -silent
-
+subfinder -d spaceballscorp.com -silent | httpx -silent | nuclei
 # Scan a single URL
-nuclei -u https://portal.spaceballscorp.com -silent
-
+nuclei -u https://staging.spaceballscorp.com
 # Scan with specific template tags
-nuclei -u https://staging.spaceballscorp.com -tags exposure,config -silent
-
+nuclei -u https://staging.spaceballscorp.com -tags exposure,config
+# Scan with severity filter
+nuclei -u https://staging.spaceballscorp.com -severity low,medium,high,critical
 # Scan with your custom template
-nuclei -u https://staging.spaceballscorp.com -t ./my-template.yaml
+nuclei -u https://staging.spaceballscorp.com -t ./my-template.yaml -debug
 ```
-
-> **Template exercise:** `staging.spaceballscorp.com` is your target for the hands-on exercise. Found something interesting there during recon? That's what you're detecting. Open `templates/starter.yaml` and build a template for it.
-
-### Cloud Asset Discovery
-```bash
-# Pull assets from cloud providers
-# Requires cloud provider credentials to be configured — see PDCP for cloud asset import
-cloudlist -provider aws,gcp,azure
-
-# Chain into the pipeline
-cloudlist | httpx | nuclei
-```
-
+> **Template exercise:** `staging.spaceballscorp.com` is your target. Open `templates/starter.yaml` and build a template to detect the debug endpoint.
 ---
-
 ## Composing Pipelines
-
-The power is in recombination. Mix and match:
-
+Mix and match. End lines with `|` to continue to the next line (more reliable than `\` in zsh):
 ```bash
-# Classic full chain (passive)
-subfinder -d target.com | dnsx | httpx | nuclei
-
-# Active brute force chain (use when CT logs are cold)
-dnsx -d target.com -w subs-wordlist.txt | httpx | nuclei
-
-# Cloud assets instead of subdomains
-cloudlist | httpx | nuclei
-
-# Crawl then scan (find hidden endpoints)
-echo https://target.com | katana -d 3 | nuclei
-
-# Port scan then probe
-echo target.com | naabu -silent | httpx -silent | nuclei
-
-# Save results at each step
-subfinder -d target.com -o subs.txt
-cat subs.txt | httpx -o live.txt
-cat live.txt | nuclei -o findings.txt
+# The one-liner
+subfinder -d spaceballscorp.com -silent | httpx -silent | nuclei -silent
 ```
-
+```bash
+# The full pipeline
+subfinder -d spaceballscorp.com -silent |
+  dnsx -silent |
+  httpx -silent |
+  katana -silent -d 2 |
+  nuclei -silent
+```
+```bash
+# Full pipeline with naabu (needs sudo for SYN scan)
+subfinder -d spaceballscorp.com -silent |
+  dnsx -silent |
+  sudo naabu -silent |
+  httpx -silent |
+  katana -silent -d 2 |
+  nuclei -silent
+```
+```bash
+# Crawl then scan (find hidden endpoints)
+echo https://portal.spaceballscorp.com | katana -d 3 | nuclei
+# Port scan then probe
+echo portal.spaceballscorp.com | sudo naabu -silent | httpx -silent | nuclei
+# Save results at each step with tee
+subfinder -d spaceballscorp.com -silent | tee subs.txt |
+  httpx -silent | tee live.txt |
+  nuclei -silent | tee findings.txt
+```
+```bash
+# Send results to PDCP dashboard
+subfinder -d spaceballscorp.com -silent |
+  httpx -silent -dashboard -team-id YOUR_TEAM_ID -asset-name spaceballscorp.com
+```
+> **Tip:** When debugging, drop `-silent` from every tool so you can see what each stage is producing. Add it back once the pipeline is working.
 ---
-
 ## Nuclei Template Syntax
-
 ```yaml
 id: template-id-here              # Unique identifier
-
 info:
   name: Human-Readable Name       # What this detects
   author: your-handle              # You
   severity: high                   # info, low, medium, high, critical
   description: What this finds     # Brief explanation
   tags: config,exposure            # For filtering
-
 http:
   - method: GET                    # HTTP method
     path:
       - "{{BaseURL}}/target/path"  # URL to hit (BaseURL = target)
-
     matchers-condition: and        # and = ALL must match, or = ANY
     matchers:
       - type: status               # Match HTTP status code
         status:
           - 200
-
       - type: word                 # Match text in response
         words:
           - "secret_key"
           - "password"
         condition: or              # Either word triggers
-
       - type: regex                # Match pattern
         regex:
           - "AKIA[A-Z0-9]{16}"    # AWS access key pattern
-
     extractors:                    # Pull data out of response
       - type: regex
         regex:
           - '"secret_key":\s*"([^"]+)"'
 ```
-
 ### Matcher Types
 | Type | Use For | Example |
 |---|---|---|
@@ -175,7 +178,6 @@ http:
 | `size` | Response size | `size: [0]` (empty response) |
 | `binary` | Binary content | Hex patterns |
 | `dsl` | Complex logic | `dsl: ["status_code == 200 && contains(body, 'admin')"]` |
-
 ### Variables
 | Variable | Value |
 |---|---|
@@ -186,20 +188,16 @@ http:
 | `{{Path}}` | URL path |
 | `{{Port}}` | Port number |
 | `{{Scheme}}` | http or https |
-
 ---
-
 ## Useful Flags
-
 ### Subfinder
 | Flag | Purpose |
 |---|---|
 | `-d` | Target domain |
 | `-silent` | Clean output (just results) |
 | `-o` | Output file |
-| `-all` | Use all sources |
-| `-recursive` | Recursive subdomain enum |
-
+| `-all` | Use all sources (including Chaos) |
+| `-v` | Verbose (debug source issues) |
 ### httpx
 | Flag | Purpose |
 |---|---|
@@ -210,7 +208,7 @@ http:
 | `-content-length` | Show response size |
 | `-follow-redirects` | Follow HTTP redirects |
 | `-mc 200` | Match only status 200 |
-
+| `-dashboard` | Send results to PDCP |
 ### Nuclei
 | Flag | Purpose |
 |---|---|
@@ -221,12 +219,11 @@ http:
 | `-severity` | Filter by severity |
 | `-silent` | Minimal output |
 | `-o` | Output file |
+| `-debug` | Show request/response detail |
 | `-update-templates` | Pull latest templates |
-
+| `-automatic-scan` | Auto-select templates |
 ---
-
 ## Target: Spaceballs Galactic Defense Corp
-
 | Subdomain | What's There |
 |---|---|
 | `spaceballscorp.com` | Corporate site |
@@ -235,35 +232,35 @@ http:
 | `api.spaceballscorp.com` | REST API (requires auth) |
 | `docs.spaceballscorp.com` | Swagger / API documentation |
 | `staging.spaceballscorp.com` | Staging environment (debug mode) |
-
 ### Your Account
 | User | Pass | Role |
 |---|---|---|
 | `lone_starr` | `12345` | Employee |
-
 More accounts exist — finding them is part of the exercise.
-
 ---
-
 ## Neo Token Challenge — What to Find
-
-Find **10 scanner-detectable findings** with the open source pipeline and show your Nuclei output to a facilitator for free Neo tokens.
-
-| Category | Count | Hint |
-|---|---|---|
-| Secrets and credential exposures | 4 | Check staging carefully |
-| Exposed endpoints and files | 2 | Not just staging |
-| CORS misconfiguration | 1 | Test with an arbitrary Origin header |
-| Missing security controls | 1 | What's missing from login? |
-| Default credentials | 1 | Try the creds you found on the admin panel |
-| Known CVE (tech fingerprinting) | 1 | What's the web server version? |
-
-The PDCP segment (1:15–1:30) covers four platform workflows — asset inventory, posture comparison, continuous scanning, and remediation tracking. A facilitator will walk through each step live.
-
+Find **10 scanner-detectable findings** across the target with the open source pipeline. Show your Nuclei output to Patrick or Avery for free Neo tokens.
+| Category | Hint |
+|---|---|
+| Secrets and credential exposures | Check staging carefully — .env, debug endpoint, git config |
+| Exposed endpoints and files | Swagger spec, directory listings |
+| CORS misconfiguration | Test with an arbitrary Origin header |
+| Missing security headers | Check all subdomains |
+| Default credentials | Try the creds you found on the admin panel |
+| Outdated components | What jQuery version is on portal? |
+| AWS credentials | Dig through the JS source |
 ---
-
+## Troubleshooting
+**subfinder returns 0 results:**
+Your Chaos API key isn't configured. Check the "Before You Start" section above.
+**Pipeline produces no output:**
+Drop `-silent` from every tool and run each stage separately to find where it breaks.
+**naabu hangs or errors on macOS:**
+It needs `sudo` for SYN scanning. Run `sudo naabu ...` or use `-scan-type connect` to skip SYN.
+**zsh breaks multi-line commands:**
+End lines with `|` (not `\`). Trailing whitespace after `\` silently breaks in zsh.
+---
 ## Links
-
 | | |
 |---|---|
 | **This Repo** | github.com/patrick-projectdiscovery/hth2026-workshop |
