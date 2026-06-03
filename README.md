@@ -65,6 +65,17 @@ You'll need a ProjectDiscovery Cloud Platform account for Part 2 of the workshop
 
 👉 [cloud.projectdiscovery.io](https://cloud.projectdiscovery.io)
 
+### Configure your Chaos API key (required for subfinder)
+
+`spaceballscorp.com`'s subdomains live in the Chaos dataset. **Without a PDCP API key configured, subfinder returns zero results for this target.** Set it up before the workshop:
+
+1. Grab your key from [cloud.projectdiscovery.io](https://cloud.projectdiscovery.io) → **Settings → API Keys**
+2. Add it to subfinder's `provider-config.yaml` (path differs by OS)
+
+Full step-by-step for macOS, Linux, and Docker: **[SETUP-SUBFINDER-API.md](SETUP-SUBFINDER-API.md)**
+
+The verify script below checks this for you and live-tests it against the target.
+
 ### Verify your install
 ```bash
 ./scripts/verify-setup.sh
@@ -116,6 +127,7 @@ More accounts exist. Finding them is part of the exercise.
 
 ```
 ├── README.md              ← You are here
+├── SETUP-SUBFINDER-API.md ← Configure subfinder's Chaos API key (do this first)
 ├── CHEATSHEET.md          ← Pipeline commands & Nuclei template syntax (print this)
 ├── NEO.md                 ← Suggested prompts for the Neo AI segment
 ├── TARGETS.md             ← Alternative targets to practice on after the workshop
